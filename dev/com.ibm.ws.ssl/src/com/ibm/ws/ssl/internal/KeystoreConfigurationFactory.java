@@ -213,6 +213,9 @@ public class KeystoreConfigurationFactory implements ManagedServiceFactory, File
                 // Refresh the inner TrustManager[] of any live WSX509TrustManager instances
                 // that were built from this truststore file, so they pick up the new certs immediately.
                 com.ibm.ws.ssl.core.WSX509TrustManager.refreshTrustManagers(keyStorePath);
+
+                // Notify SSL configs that use this keystore
+                com.ibm.ws.ssl.config.SSLConfigManager.getInstance().notifySSLConfigsUsingKeystore(keyStorePath);
             }
             Tr.audit(tc, "ssl.keystore.modified.CWPKI0811I", modifiedFiles.toArray());
         } catch (Exception e) {
@@ -244,6 +247,9 @@ public class KeystoreConfigurationFactory implements ManagedServiceFactory, File
                 // Refresh the inner TrustManager[] of any live WSX509TrustManager instances
                 // that were built from this truststore, so they pick up the new certs immediately.
                 com.ibm.ws.ssl.core.WSX509TrustManager.refreshTrustManagers(modifiedKeyStoreName);
+
+                // Notify SSL configs that use this keystore
+                com.ibm.ws.ssl.config.SSLConfigManager.getInstance().notifySSLConfigsUsingKeystore(modifiedKeyStoreName);
                 Tr.audit(tc, "ssl.keystore.modified.CWPKI0811I", modifiedKeyStores.toArray());
             } catch (Exception e) {
                 if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
