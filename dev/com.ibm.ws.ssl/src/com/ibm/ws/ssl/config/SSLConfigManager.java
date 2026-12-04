@@ -92,9 +92,6 @@ public class SSLConfigManager {
     private final Map<String, List<SSLConfigChangeListener>> sslConfigListenerMap = new HashMap<String, List<SSLConfigChangeListener>>();
     // used to hold listener -> listener event references
     private final Map<SSLConfigChangeListener, SSLConfigChangeEvent> sslConfigListenerEventMap = new HashMap<SSLConfigChangeListener, SSLConfigChangeEvent>();
-    
-    // used to track which SSL configs use which keystore files (for keystore change notifications)
-    private final Map<String, Set<String>> keystoreToSSLConfigMap = new ConcurrentHashMap<>();
 
     //get the outbound selections method
     private final OutboundSSLSelections outboundSSL = new OutboundSSLSelections();
@@ -341,7 +338,7 @@ public class SSLConfigManager {
         String ksProp = WSKeyStore.getCannonicalPath(ksPropValue, ksFileBased);
         String tsPropValue = defaultSSLConfig.getProperty(Constants.SSLPROP_TRUST_STORE, null);
         boolean tsFileBased = Boolean.parseBoolean(defaultSSLConfig.getProperty(Constants.SSLPROP_TRUST_STORE_FILE_BASED));
-        String tsProp = WSKeyStore.getCannonicalPath(ksPropValue, tsFileBased);
+        String tsProp = WSKeyStore.getCannonicalPath(tsPropValue, tsFileBased);
 
         if ((ksProp != null && ksProp.equals(modifiedFile)) ||
             (tsProp != null && tsProp.equals(modifiedFile))) {
@@ -1556,61 +1553,33 @@ public class SSLConfigManager {
             Tr.exit(tc, "deregisterSSLConfigChangeListener");
     }
     /***
-     * Register that an SSL config uses a specific keystore file.
-     * Called when SSL config is created/updated.
-     *
-     * @param sslConfigAlias The SSL configuration alias
-     * @param keystorePath The canonical path to the keystore file
-     ***/
-    public synchronized void registerKeystoreUsage(String sslConfigAlias, String keystorePath) {
-        if (TraceComponent.isAnyTracingEnabled() && tc.isEntryEnabled())
-            Tr.entry(tc, "registerKeystoreUsage", new Object[] { sslConfigAlias, keystorePath });
-
-        if (keystorePath != null && sslConfigAlias != null) {
-            keystoreToSSLConfigMap.computeIfAbsent(keystorePath, k -> new HashSet<>())
-                                  .add(sslConfigAlias);
-
-            if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled())
-                Tr.debug(tc, "Registered keystore usage: " + keystorePath + " -> " + sslConfigAlias);
-        }
-
-        if (TraceComponent.isAnyTracingEnabled() && tc.isEntryEnabled())
-            Tr.exit(tc, "registerKeystoreUsage");
-    }
-
-    /***
-     * Unregister keystore usage when SSL config is removed.
-     *
-     * @param sslConfigAlias The SSL configuration alias being removed
-     ***/
-    public synchronized void unregisterKeystoreUsage(String sslConfigAlias) {
-        if (TraceComponent.isAnyTracingEnabled() && tc.isEntryEnabled())
-            Tr.entry(tc, "unregisterKeystoreUsage", new Object[] { sslConfigAlias });
-
-        if (sslConfigAlias != null) {
-            // Remove this SSL config from all keystore mappings
-            keystoreToSSLConfigMap.values().forEach(set -> set.remove(sslConfigAlias));
-
-            // Clean up empty sets
-            keystoreToSSLConfigMap.entrySet().removeIf(entry -> entry.getValue().isEmpty());
-
-            if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled())
-                Tr.debug(tc, "Unregistered keystore usage for: " + sslConfigAlias);
-        }
-
-        if (TraceComponent.isAnyTracingEnabled() && tc.isEntryEnabled())
-            Tr.exit(tc, "unregisterKeystoreUsage");
-    }
-
-    /***
      * Get all SSL config aliases that reference a specific keystore file.
      *
      * @param keystorePath The canonical path to the keystore file
      * @return Set of SSL config aliases, or empty set if none
      ***/
     public synchronized Set<String> getSSLConfigsUsingKeystore(String keystorePath) {
-        Set<String> configs = keystoreToSSLConfigMap.get(keystorePath);
-        return configs != null ? new HashSet<>(configs) : new HashSet<>();
+        Set<String> matchingConfigs = new HashSet<>();
+        if (keystorePath == null) {
+            return matchingConfigs;
+        }
+
+        for (Entry<String, SSLConfig> entry : sslConfigMap.entrySet()) {
+            String alias = entry.getKey();
+            SSLConfig config = entry.getValue();
+            if (config != null) {
+                String ksPropValue = config.getProperty(Constants.SSLPROP_KEY_STORE, null);
+                boolean ksFileBased = Boolean.parseBoolean(config.getProperty(Constants.SSLPROP_KEY_STORE_FILE_BASED));
+                String tsPropValue = config.getProperty(Constants.SSLPROP_TRUST_STORE, null);
+                boolean tsFileBased = Boolean.parseBoolean(config.getProperty(Constants.SSLPROP_TRUST_STORE_FILE_BASED));
+
+                if ((ksPropValue != null && keystorePath.equals(WSKeyStore.getCannonicalPath(ksPropValue, ksFileBased))) ||
+                    (tsPropValue != null && keystorePath.equals(WSKeyStore.getCannonicalPath(tsPropValue, tsFileBased)))) {
+                    matchingConfigs.add(alias);
+                }
+            }
+        }
+        return matchingConfigs;
     }
 
     /***
